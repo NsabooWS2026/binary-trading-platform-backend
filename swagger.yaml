@@ -1,0 +1,823 @@
+openapi: 3.0.3
+info:
+  title: Binary Trading Platform Backend API
+  version: 1.0.0
+  description: |
+    API documentation for the Binary Trading Platform backend.
+
+    The backend exposes three engines: platform exposure, market-data processing,
+    and simulated forecast-candle generation. Actual market candles are kept separate
+    from simulated forecast candles.
+
+    Important integration notes:
+    - Investment amounts and wallet balances are integers in paise (INR).
+    - No authentication/authorization middleware is currently exposed by this API.
+    - POST /api/wallets/test-fund is development-only and requires NODE_ENV=development
+      and ENABLE_TEST_FUNDING=true. Do not enable test funding in production.
+    - Trading-round settlement is a financial operation. Restrict access before any
+      production or real-money use.
+servers:
+  - url: http://localhost:5000
+    description: Local development
+  - url: https://YOUR-RENDER-SERVICE.onrender.com
+    description: Replace with the deployed Render service URL
+
+tags:
+  - name: System
+  - name: Engine 1 - Exposure
+  - name: Wallets
+  - name: Investments
+  - name: Trading Rounds
+  - name: Engine 2 - Market Data
+  - name: Predictions
+  - name: Engine 3 - Forecast Candles
+  - name: Settlement
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Check backend health
+      operationId: getHealth
+      responses:
+        '200':
+          description: Backend is running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /api/exposure/{asset}:
+    get:
+      tags: [Engine 1 - Exposure]
+      summary: Calculate combined exposure for an asset
+      description: Calculates totals from ACTIVE investments for the specified asset. Monetary values are in paise.
+      operationId: getAssetExposure
+      parameters:
+        - $ref: '#/components/parameters/AssetPath'
+      responses:
+        '200':
+          description: Exposure calculated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExposureApiResponse'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/investments:
+    post:
+      tags: [Investments]
+      summary: Create an investment record
+      description: Creates a PENDING investment linked to an OPEN trading round. Amount is an integer in paise. Wallet deduction occurs when the investment is activated by the backend service.
+      operationId: createInvestment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInvestmentRequest'
+            example:
+              userId: '65f1a2b3c4d5e6f789012345'
+              tradeId: '65f1a2b3c4d5e6f789012346'
+              asset: XAU/USD
+              side: BUY
+              amountPaise: 100000
+      responses:
+        '201':
+          description: Investment record created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestmentApiResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    get:
+      tags: [Investments]
+      summary: List investment records
+      operationId: getInvestments
+      responses:
+        '200':
+          description: Investment records
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  count: { type: integer, example: 2 }
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Investment'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/trading-rounds:
+    post:
+      tags: [Trading Rounds]
+      summary: Create a trading round
+      description: Start time must be in the future. The round duration must equal exactly one selected timeframe candle and both timestamps must align to candle boundaries. Opening price is initially null and is obtained from completed actual market data during settlement.
+      operationId: createTradingRound
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTradingRoundRequest'
+            example:
+              asset: XAU/USD
+              timeframe: 5m
+              startTime: '2026-12-23T06:00:00.000Z'
+              endTime: '2026-12-23T06:05:00.000Z'
+      responses:
+        '201':
+          description: Trading round created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TradingRoundApiResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    get:
+      tags: [Trading Rounds]
+      summary: List trading rounds
+      operationId: getTradingRounds
+      responses:
+        '200':
+          description: Trading rounds, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  count: { type: integer, example: 1 }
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TradingRound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/wallets:
+    post:
+      tags: [Wallets]
+      summary: Create a wallet
+      operationId: createWallet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId:
+                  $ref: '#/components/schemas/ObjectId'
+            example:
+              userId: '65f1a2b3c4d5e6f789012345'
+      responses:
+        '201':
+          description: Wallet created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletApiResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Wallet already exists for this user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/wallets/{userId}:
+    get:
+      tags: [Wallets]
+      summary: Get a user's wallet
+      operationId: getWallet
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: Wallet details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletApiResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Wallet not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/wallets/test-fund:
+    post:
+      tags: [Wallets]
+      summary: Add development test funds to a wallet
+      description: Development-only endpoint. It returns 403 unless NODE_ENV is development and ENABLE_TEST_FUNDING is true. Never enable this in production.
+      operationId: fundTestWallet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, amountPaise]
+              properties:
+                userId:
+                  $ref: '#/components/schemas/ObjectId'
+                amountPaise:
+                  type: integer
+                  minimum: 1
+                  maximum: 100000000
+                  description: Amount in paise; maximum corresponds to INR 10,00,000.
+                  example: 1000000
+            example:
+              userId: '65f1a2b3c4d5e6f789012345'
+              amountPaise: 1000000
+      responses:
+        '200':
+          description: Test wallet funded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletApiResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Test funding disabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/wallet-transactions/{userId}:
+    get:
+      tags: [Wallets]
+      summary: Get wallet transactions for a user
+      operationId: getWalletTransactions
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: Wallet transactions, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  count: { type: integer, example: 2 }
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WalletTransaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/market-data/candles:
+    get:
+      tags: [Engine 2 - Market Data]
+      summary: Fetch actual market OHLC candles
+      description: Fetches and validates genuine market candles from Twelve Data. Returned candles are sorted oldest to newest. Availability depends on Twelve Data symbol and account support.
+      operationId: getMarketCandles
+      parameters:
+        - $ref: '#/components/parameters/SymbolQuery'
+        - $ref: '#/components/parameters/MarketIntervalQuery'
+        - $ref: '#/components/parameters/OutputsizeQuery'
+      responses:
+        '200':
+          description: Actual market candles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarketDataApiResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/market-data/processed:
+    get:
+      tags: [Engine 2 - Market Data]
+      summary: Get processed market data with separate exposure information
+      operationId: getProcessedMarketData
+      parameters:
+        - $ref: '#/components/parameters/SymbolQuery'
+        - $ref: '#/components/parameters/MarketIntervalQuery'
+        - $ref: '#/components/parameters/OutputsizeQuery'
+      responses:
+        '200':
+          description: Processed actual market candles and separate exposure summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcessedMarketDataApiResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/predictions:
+    get:
+      tags: [Predictions]
+      summary: Generate and save a market prediction
+      description: Requires at least 15 candles. This is a rule-based directional analysis, not a guaranteed prediction.
+      operationId: getPrediction
+      parameters:
+        - $ref: '#/components/parameters/SymbolQuery'
+        - name: interval
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [1min, 3min, 5min, 15min, 30min, 1h, 4h, 1day]
+            default: 1min
+        - name: outputsize
+          in: query
+          required: false
+          description: Must provide at least 15 candles for the prediction engine.
+          schema:
+            type: integer
+            minimum: 15
+            maximum: 5000
+            default: 20
+      responses:
+        '200':
+          description: Prediction generated and saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PredictionApiResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/prediction-history:
+    get:
+      tags: [Predictions]
+      summary: Get saved prediction history
+      operationId: getPredictionHistory
+      parameters:
+        - name: symbol
+          in: query
+          required: false
+          schema: { type: string, example: XAU/USD }
+        - name: interval
+          in: query
+          required: false
+          schema: { type: string, example: 1min }
+        - name: page
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+      responses:
+        '200':
+          description: Paginated prediction history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PredictionHistoryApiResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/candles/forecast:
+    get:
+      tags: [Engine 3 - Forecast Candles]
+      summary: Generate simulated forecast candles
+      description: Returns actual input candles separately from simulated forecast candles. Forecast items are labelled SIMULATED_FORECAST and must not be displayed as genuine market data.
+      operationId: getForecastCandles
+      parameters:
+        - name: symbol
+          in: query
+          required: false
+          schema: { type: string, default: XAU/USD, example: XAU/USD }
+        - name: interval
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [1min, 3min, 5min, 15min, 30min, 1h, 4h, 1day]
+            default: 1min
+        - name: outputsize
+          in: query
+          required: false
+          schema: { type: integer, minimum: 15, maximum: 5000, default: 20 }
+        - name: count
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 5 }
+      responses:
+        '200':
+          description: Actual candles and a separate simulated forecast
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForecastApiResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/settlement/{roundId}/settle:
+    post:
+      tags: [Settlement]
+      summary: Settle an ended trading round
+      description: No request body is required. The backend obtains the completed actual market candle for the round, compares its open and close, settles active investments, and credits winner payouts or draw refunds. Call only after endTime.
+      operationId: settleTradingRound
+      parameters:
+        - name: roundId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ObjectId'
+      responses:
+        '200':
+          description: Trading round settled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementApiResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Trading round not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Round already settled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  parameters:
+    AssetPath:
+      name: asset
+      in: path
+      required: true
+      schema: { type: string, example: XAU/USD }
+    UserIdPath:
+      name: userId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ObjectId'
+    SymbolQuery:
+      name: symbol
+      in: query
+      required: true
+      schema: { type: string, example: XAU/USD }
+    MarketIntervalQuery:
+      name: interval
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [1min, 3min, 5min, 15min, 30min, 1h, 4h, 1day]
+        default: 1min
+    OutputsizeQuery:
+      name: outputsize
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 5000, default: 10 }
+  responses:
+    BadRequest:
+      description: Invalid request or processing error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    ObjectId:
+      type: string
+      pattern: '^[a-fA-F0-9]{24}$'
+      example: '65f1a2b3c4d5e6f789012345'
+    ErrorResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        message: { type: string, example: Invalid request }
+    HealthResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        message: { type: string, example: Binary Trading Backend is running }
+    CreateInvestmentRequest:
+      type: object
+      required: [userId, tradeId, asset, side, amountPaise]
+      properties:
+        userId: { $ref: '#/components/schemas/ObjectId' }
+        tradeId: { $ref: '#/components/schemas/ObjectId' }
+        asset: { type: string, example: XAU/USD }
+        side: { type: string, enum: [BUY, SELL] }
+        amountPaise:
+          type: integer
+          minimum: 1
+          description: Investment amount in paise (₹1 = 100 paise).
+          example: 100000
+    CreateTradingRoundRequest:
+      type: object
+      required: [asset, timeframe, startTime, endTime]
+      properties:
+        asset: { type: string, example: XAU/USD }
+        timeframe:
+          type: string
+          enum: [1m, 3m, 5m, 15m, 30m, 1h, 4h, 1d]
+          example: 5m
+        startTime: { type: string, format: date-time, example: '2026-12-23T06:00:00.000Z' }
+        endTime: { type: string, format: date-time, example: '2026-12-23T06:05:00.000Z' }
+    Candle:
+      type: object
+      properties:
+        datetime: { type: string, example: '2026-12-23 06:00:00' }
+        timestamp: { type: integer, format: int64, example: 1798005600000 }
+        open: { type: number, format: double, example: 2650.12 }
+        high: { type: number, format: double, example: 2652.00 }
+        low: { type: number, format: double, example: 2649.50 }
+        close: { type: number, format: double, example: 2651.75 }
+        body: { type: number, format: double, example: 1.63 }
+        upperWick: { type: number, format: double, example: 0.25 }
+        lowerWick: { type: number, format: double, example: 0.62 }
+        direction: { type: string, enum: [UP, DOWN, DOJI] }
+    Wallet:
+      type: object
+      properties:
+        _id: { $ref: '#/components/schemas/ObjectId' }
+        userId: { $ref: '#/components/schemas/ObjectId' }
+        balancePaise: { type: integer, minimum: 0, example: 1000000 }
+        currency: { type: string, example: INR }
+        status: { type: string, enum: [ACTIVE, BLOCKED] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    WalletApiResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        message: { type: string, example: Wallet operation successful }
+        data: { $ref: '#/components/schemas/Wallet' }
+    WalletTransaction:
+      type: object
+      properties:
+        _id: { $ref: '#/components/schemas/ObjectId' }
+        userId: { $ref: '#/components/schemas/ObjectId' }
+        walletId: { $ref: '#/components/schemas/ObjectId' }
+        type: { type: string, enum: [DEPOSIT, WITHDRAWAL, INVESTMENT, PAYOUT, REFUND] }
+        amountPaise: { type: integer, minimum: 1, example: 100000 }
+        status: { type: string, enum: [PENDING, SUCCESS, FAILED] }
+        referenceId: { $ref: '#/components/schemas/ObjectId' }
+        description: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Investment:
+      type: object
+      properties:
+        _id: { $ref: '#/components/schemas/ObjectId' }
+        userId: { $ref: '#/components/schemas/ObjectId' }
+        tradeId: { $ref: '#/components/schemas/ObjectId' }
+        asset: { type: string, example: XAU/USD }
+        side: { type: string, enum: [BUY, SELL] }
+        amountPaise: { type: integer, example: 100000 }
+        payoutRate: { type: number, example: 80 }
+        status: { type: string, enum: [PENDING, ACTIVE, SETTLED, CANCELLED] }
+        outcome: { type: string, enum: [PENDING, WIN, LOSS, REFUND] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    InvestmentApiResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        message: { type: string, example: Investment record created successfully }
+        data: { $ref: '#/components/schemas/Investment' }
+    TradingRound:
+      type: object
+      properties:
+        _id: { $ref: '#/components/schemas/ObjectId' }
+        asset: { type: string, example: XAU/USD }
+        timeframe: { type: string, enum: [1m, 3m, 5m, 15m, 30m, 1h, 4h, 1d] }
+        status: { type: string, enum: [OPEN, CLOSED, SETTLED, CANCELLED] }
+        startTime: { type: string, format: date-time }
+        endTime: { type: string, format: date-time }
+        openingPrice: { type: number, nullable: true }
+        closingPrice: { type: number, nullable: true }
+        outcome: { type: string, enum: [UP, DOWN, DRAW, PENDING] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TradingRoundApiResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        message: { type: string, example: Trading round created successfully }
+        data: { $ref: '#/components/schemas/TradingRound' }
+    MarketData:
+      type: object
+      properties:
+        symbol: { type: string, example: XAU/USD }
+        interval: { type: string, example: 1min }
+        count: { type: integer, example: 10 }
+        candles:
+          type: array
+          items: { $ref: '#/components/schemas/Candle' }
+    MarketDataApiResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        message: { type: string, example: Market candles fetched successfully }
+        data: { $ref: '#/components/schemas/MarketData' }
+    ProcessedMarketData:
+      allOf:
+        - $ref: '#/components/schemas/MarketData'
+        - type: object
+          properties:
+            engine: { type: string, example: ENGINE_2 }
+            source: { type: string, example: TWELVE_DATA }
+            candleCount: { type: integer, example: 10 }
+            processedAt: { type: string, format: date-time }
+            exposure:
+              type: object
+              properties:
+                totalBuyPaise: { type: integer }
+                totalSellPaise: { type: integer }
+                totalInvestmentPaise: { type: integer }
+                exposureDifferencePaise: { type: integer }
+                platformNetPosition:
+                  type: object
+                  properties:
+                    ifBuyWinsPaise: { type: integer }
+                    ifSellWinsPaise: { type: integer }
+    ProcessedMarketDataApiResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        message: { type: string, example: Processed market data retrieved successfully }
+        data: { $ref: '#/components/schemas/ProcessedMarketData' }
+    ExposureApiResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        message: { type: string, example: Exposure calculated successfully }
+        data:
+          type: object
+          properties:
+            asset: { type: string, example: XAU/USD }
+            payoutRate: { type: number, example: 80 }
+            investments:
+              type: object
+              properties:
+                totalBuyPaise: { type: integer, example: 100000 }
+                totalSellPaise: { type: integer, example: 50000 }
+                totalInvestmentPaise: { type: integer, example: 150000 }
+            potentialPayouts:
+              type: object
+              properties:
+                ifBuyWinsPaise: { type: integer, example: 180000 }
+                ifSellWinsPaise: { type: integer, example: 90000 }
+            platformNetPosition:
+              type: object
+              properties:
+                ifBuyWinsPaise: { type: integer, example: -30000 }
+                ifSellWinsPaise: { type: integer, example: 60000 }
+            exposureDifferencePaise: { type: integer, example: 50000 }
+    PredictionApiResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        message: { type: string, example: Market prediction generated and saved successfully }
+        data:
+          type: object
+          properties:
+            predictionId: { $ref: '#/components/schemas/ObjectId' }
+            symbol: { type: string, example: XAU/USD }
+            interval: { type: string, example: 1min }
+            prediction:
+              type: object
+              properties:
+                analysis:
+                  type: object
+                  properties:
+                    candleCount: { type: integer, example: 10 }
+                    upCandles: { type: integer }
+                    downCandles: { type: integer }
+                    dojiCandles: { type: integer }
+                    averageBody: { type: number }
+                    averageUpperWick: { type: number }
+                    averageLowerWick: { type: number }
+                    momentum:
+                      type: object
+                      properties:
+                        direction: { type: string, enum: [UP, DOWN, DOJI] }
+                        consecutiveCount: { type: integer }
+                indicators:
+                  type: object
+                  properties:
+                    rsi: { type: number }
+                    ema: { type: number }
+                    latestClose: { type: number }
+                prediction:
+                  type: object
+                  properties:
+                    score: { type: integer }
+                    direction: { type: string, enum: [UP, DOWN, NEUTRAL] }
+            generatedAt: { type: string, format: date-time }
+    PredictionHistoryApiResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        message: { type: string, example: Prediction history retrieved successfully }
+        data:
+          type: object
+          properties:
+            totalRecords: { type: integer }
+            currentPage: { type: integer }
+            totalPages: { type: integer }
+            predictions:
+              type: array
+              items:
+                type: object
+                properties:
+                  _id: { $ref: '#/components/schemas/ObjectId' }
+                  symbol: { type: string }
+                  interval: { type: string }
+                  direction: { type: string, enum: [UP, DOWN, NEUTRAL] }
+                  score: { type: number }
+                  rsi: { type: number }
+                  ema: { type: number }
+                  latestClose: { type: number }
+                  candleCount: { type: integer }
+                  predictionTime: { type: string, format: date-time }
+    ForecastApiResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        message: { type: string, example: Forecast candles generated successfully }
+        symbol: { type: string, example: XAU/USD }
+        interval: { type: string, example: 1min }
+        actualCandleCount: { type: integer, example: 20 }
+        actualCandles:
+          type: array
+          items: { $ref: '#/components/schemas/Candle' }
+        forecast:
+          type: object
+          description: Forecast result generated by Engine 3. These are simulated projections, not actual market prices.
+          properties:
+            engine: { type: string, example: ENGINE_3 }
+            candleType: { type: string, example: SIMULATED_FORECAST }
+            forecastCount: { type: integer, example: 5 }
+            prediction:
+              type: object
+              properties:
+                direction: { type: string, enum: [UP, DOWN, NEUTRAL] }
+                score: { type: number }
+            candles:
+              type: array
+              items:
+                allOf:
+                  - $ref: '#/components/schemas/Candle'
+                  - type: object
+                    properties:
+                      type: { type: string, example: SIMULATED_FORECAST }
+    SettlementApiResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        message: { type: string, example: Trading round settled successfully }
+        data:
+          type: object
+          properties:
+            roundId: { $ref: '#/components/schemas/ObjectId' }
+            asset: { type: string, example: XAU/USD }
+            openingPrice: { type: number, example: 2650.12 }
+            closingPrice: { type: number, example: 2651.75 }
+            outcome: { type: string, enum: [UP, DOWN, DRAW] }
+            totalInvestments: { type: integer }
+            totalInvestmentPaise: { type: integer }
+            totalPayoutPaise: { type: integer }
+            winners: { type: integer }
+            losers: { type: integer }
+            refunds: { type: integer }
+            status: { type: string, example: SETTLED }
+            marketSource: { type: string, example: TWELVE_DATA_ACTUAL_MARKET }
+            openingCandleTime: { type: string }
+            closingCandleTime: { type: string }
