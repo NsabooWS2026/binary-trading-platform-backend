@@ -1,8 +1,19 @@
 # Binary Trading Platform Backend
 
-A backend system for a Binary Trading Platform built using Node.js, Express.js and MongoDB.
+A backend system for a Binary Trading Platform built using **Node.js, Express.js and MongoDB**.
 
-The project consists of three main engines that work together to process platform exposure, market data and simulated forecast candles.
+The project consists of three main engines that work together to process platform exposure, actual market data and simulated forecast candles.
+
+## Live Deployment
+
+| Resource | Link |
+|---|---|
+| Live Backend | https://binary-trading-platform-backend.onrender.com/ |
+| Swagger API Documentation | https://binary-trading-platform-backend.onrender.com/api-docs |
+| Health Check | https://binary-trading-platform-backend.onrender.com/health |
+
+**Deployment Platform:** Render  
+**Database:** MongoDB Atlas
 
 ## Core Engines
 
@@ -38,7 +49,7 @@ The project consists of three main engines that work together to process platfor
 - Market data processing
 - Prediction history
 - Backtesting
-- Trading round settlement using actual market data
+- Trading round settlement integration (under testing)
 
 ## Tech Stack
 
@@ -119,7 +130,13 @@ On Windows PowerShell:
 Copy-Item .env.example .env
 ```
 
-Configure your MongoDB connection string and Twelve Data API key in `.env`.
+Configure the required environment variables:
+
+```env
+PORT=5000
+MONGO_URI=your_mongodb_connection_string
+TWELVE_DATA_API_KEY=your_twelve_data_api_key
+```
 
 Never upload your actual `.env` file or API credentials to GitHub.
 
@@ -147,11 +164,19 @@ GET http://localhost:5000/health
 
 ## API Endpoints
 
-Base URL:
+### Live API Base URL
+
+```text
+https://binary-trading-platform-backend.onrender.com
+```
+
+### Local API Base URL
 
 ```text
 http://localhost:5000
 ```
+
+### Available Endpoints
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -170,9 +195,18 @@ http://localhost:5000
 | GET | `/api/predictions` | Generate market prediction |
 | GET | `/api/prediction-history` | Retrieve prediction history |
 | GET | `/api/candles/forecast` | Generate simulated forecast candles |
-| POST | `/api/settlement/:roundId/settle` | Settle an ended trading round |
 
-### Market Data Parameters
+**Settlement endpoint:** `POST /api/settlement/:roundId/settle` is under integration and testing. It should not be considered production-ready until the complete settlement flow has been validated.
+
+## Swagger API Documentation
+
+Interactive API documentation is available at:
+
+**https://binary-trading-platform-backend.onrender.com/api-docs**
+
+Swagger UI provides a convenient interface to explore API routes, inspect request parameters and test supported endpoints.
+
+## Market Data Parameters
 
 Market data endpoints accept:
 
@@ -182,16 +216,16 @@ Market data endpoints accept:
 
 Supported market-data intervals include `1min`, `3min`, `5min`, `15min`, `30min`, `1h`, `4h` and `1day`.
 
-### Forecast Candle Parameters
+## Forecast Candle Parameters
 
 `GET /api/candles/forecast`
 
-- `symbol` – market symbol, default `XAU/USD`
-- `interval` – candle interval, default `1min`
-- `outputsize` – actual candles to process, default `20`
-- `count` – number of simulated forecast candles, default `5`
+- `symbol` – Market symbol, default `XAU/USD`
+- `interval` – Candle interval, default `1min`
+- `outputsize` – Actual candles to process, default `20`
+- `count` – Number of simulated forecast candles, default `5`
 
-### Important Integration Notes
+## Important Integration Notes
 
 - Investment amounts and wallet balances are stored in paise.
 - Trading-round timeframes use values such as `1m`, `5m` and `15m`; market-data intervals use values such as `1min`, `5min` and `15min`.
@@ -202,9 +236,9 @@ Supported market-data intervals include `1min`, `3min`, `5min`, `15min`, `30min`
 
 ## Demo and Testing
 
-The repository contains scripts for testing the engines and the complete demo flow.
+The repository contains scripts for testing the engines and their integrations.
 
-The two-user demo exercises:
+The planned two-user demo exercises:
 
 1. Demo wallet creation.
 2. Trading round creation.
@@ -221,6 +255,8 @@ Run the end-to-end demo only against an isolated development database after revi
 
 The next development stage is frontend-backend integration, connecting the frontend trading interface, charts, wallet, investment flow and settlement screens to these backend APIs.
 
-## License
+---
 
-No open-source license has been specified yet.
+**Deployment:** Render  
+**API Documentation:** Swagger UI  
+**Database:** MongoDB Atlas
